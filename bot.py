@@ -1,7 +1,7 @@
 """
-Form-bot: !form <user> -> popup med frågor -> DM med knapp -> svar i vald kanal.
+Form bot: !form <user> -> popup with questions -> DM with a button -> answers in the chosen channel.
 
-Kör:  python bot.py
+Run:  python bot.py
 """
 import json
 import logging
@@ -15,20 +15,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN", "")
-GUILD_ID = os.getenv("GUILD_ID", "").strip()  # valfritt: snabb command-sync till en server
+GUILD_ID = os.getenv("GUILD_ID", "").strip()  # optional
 DATA_FILE = os.getenv("DATA_FILE", "data.json")
 QUARANTINE_ROLE_NAME = "DM-Quarantine"
 DEFAULT_BLOCK_MESSAGE = "Please, turn on DMs to be in this server."
 
-MAX_QUESTIONS = 25  # Discords gräns för embed-fält
-PAGE_SIZE = 5  # Discords gräns för textfält per popup
+MAX_QUESTIONS = 25  # Discord limit for embed fields
+PAGE_SIZE = 5  # Discord limit for text inputs per popup
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("formbot")
 
 
 # --------------------------------------------------------------------------- #
-# Lagring (enkel JSON-fil)
+# Storage (simple JSON file)
 # --------------------------------------------------------------------------- #
 class Store:
     def __init__(self, path: str):
@@ -60,7 +60,7 @@ store = Store(DATA_FILE)
 
 
 # --------------------------------------------------------------------------- #
-# Hjälpfunktioner
+# Helpers
 # --------------------------------------------------------------------------- #
 def trunc(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
@@ -69,10 +69,10 @@ def trunc(text: str, n: int) -> str:
 def question_embed(form: dict, sender_name: str, guild_name: str) -> discord.Embed:
     desc = "\n".join(f"**{i + 1}.** {q}" for i, q in enumerate(form["questions"]))
     embed = discord.Embed(
-        title=trunc(form.get("title") or "Formulär", 256),
+        title=trunc(form.get("title") or "Form", 256),
         description=trunc(
-            f"Du har fått ett formulär från **{guild_name}** (av {sender_name}).\n"
-            f"Klicka på knappen nedan för att svara.\n\n{desc}",
+            f"You have received a form from **{guild_name}** (from {sender_name}).\n"
+            f"Click the button below to answer.\n\n{desc}",
             4000,
         ),
         color=discord.Color.blurple(),
@@ -81,7 +81,7 @@ def question_embed(form: dict, sender_name: str, guild_name: str) -> discord.Emb
 
 
 def result_embeds(form: dict, user: discord.abc.User) -> list[discord.Embed]:
-    """Delar upp svaren i flera embeds så vi aldrig slår i 6000-teckensgränsen."""
+    """Split answers into several embeds so we never hit the 6000 character limit."""
     embeds: list[discord.Embed] = []
     cur: discord.Embed | None = None
     size = 0
@@ -92,7 +92,7 @@ def result_embeds(form: dict, user: discord.abc.User) -> list[discord.Embed]:
         if cur is None or len(cur.fields) >= 25 or size + n > 4800:
             cur = discord.Embed(color=discord.Color.green())
             if not embeds:
-                cur.title = trunc(f"Svar: {form.get('title') or 'Formulär'}", 256)
+                cur.title = trunc(f"Answers: {form.get('title') or 'Form'}", 256)
                 cur.set_author(name=str(user), icon_url=user.display_avatar.url)
                 cur.timestamp = discord.utils.utcnow()
             embeds.append(cur)
@@ -103,21 +103,21 @@ def result_embeds(form: dict, user: discord.abc.User) -> list[discord.Embed]:
 
 
 async def send_form_dm(bot: commands.Bot, form: dict, user: discord.abc.User):
-    """Skickar formuläret i DM. Kastar discord.Forbidden om DM är stängda."""
+    """Send the form by DM. Raises discord.Forbidden if DMs are closed."""
     guild = bot.get_guild(form["guild_id"])
     sender = bot.get_user(form["sender_id"])
     embed = question_embed(
         form,
-        sender.display_name if sender else "en moderator",
-        guild.name if guild else "servern",
+        sender.display_name if sender else "a moderator",
+        guild.name if guild else "the server",
     )
     view = discord.ui.View(timeout=None)
-    view.add_item(AnswerButton(form["id"], "Svara på frågorna"))
+    view.add_item(AnswerButton(form["id"], "Answer the questions"))
     await user.send(embed=embed, view=view)
 
 
 # --------------------------------------------------------------------------- #
-# Karantän när DM är stängda
+# Quarantine when DMs are closed
 # --------------------------------------------------------------------------- #
 async def get_quarantine_role(guild: discord.Guild) -> discord.Role:
     role = discord.utils.get(guild.roles, name=QUARANTINE_ROLE_NAME)
@@ -126,30 +126,30 @@ async def get_quarantine_role(guild: discord.Guild) -> discord.Role:
     role = await guild.create_role(
         name=QUARANTINE_ROLE_NAME,
         permissions=discord.Permissions.none(),
-        reason="Karantänroll för användare med stängda DM",
+        reason="Quarantine role for users with closed DMs",
     )
     for ch in guild.channels:
         try:
-            await ch.set_permissions(role, view_channel=False, reason="Karantänroll")
+            await ch.set_permissions(role, view_channel=False, reason="Quarantine role")
         except discord.HTTPException:
             pass
     return role
 
 
 async def quarantine_member(guild: discord.Guild, member: discord.Member, form: dict) -> str:
-    """Tar bort rollerna, låser ute användaren och skapar en kanal. Returnerar status-text."""
+    """Remove roles, lock the user out and create a channel. Returns a status text."""
     key = f"{guild.id}:{member.id}"
     existing = store.quarantine.get(key)
     if existing:
         existing["form_id"] = form["id"]
         store.save()
-        return "Användaren var redan i karantän – formuläret kopplades till den befintliga kanalen."
+        return "The user was already quarantined - the form was linked to the existing channel."
 
     me = guild.me
     if member.id == guild.owner_id or member.guild_permissions.administrator:
-        return "Kan inte sätta administratörer/ägare i karantän."
+        return "Cannot quarantine administrators or the server owner."
     if member.top_role >= me.top_role:
-        return "Användarens högsta roll är över eller lika med botens – kan inte ändra rollerna."
+        return "The user's highest role is equal to or above the bot's - cannot change their roles."
 
     qrole = await get_quarantine_role(guild)
     removable = [
@@ -157,7 +157,7 @@ async def quarantine_member(guild: discord.Guild, member: discord.Member, form: 
         if not r.is_default() and not r.managed and r < me.top_role and r != qrole
     ]
     kept = [r for r in member.roles if not r.is_default() and r not in removable and r != qrole]
-    await member.edit(roles=kept + [qrole], reason="DM stängda – karantän")
+    await member.edit(roles=kept + [qrole], reason="DMs closed - quarantine")
 
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -174,8 +174,8 @@ async def quarantine_member(guild: discord.Guild, member: discord.Member, form: 
         trunc(f"dm-{member.name}", 90),
         category=category if isinstance(category, discord.CategoryChannel) else None,
         overwrites=overwrites,
-        topic="Slå på DM för att få tillbaka åtkomst.",
-        reason="DM stängda – karantänkanal",
+        topic="Turn on DMs to regain access.",
+        reason="DMs closed - quarantine channel",
     )
 
     store.quarantine[key] = {
@@ -195,7 +195,7 @@ async def quarantine_member(guild: discord.Guild, member: discord.Member, form: 
         "Then press the button below.",
         view=view,
     )
-    return f"DM stängda → {member.mention} är nu i karantän, se {channel.mention}."
+    return f"DMs are closed -> {member.mention} is now quarantined, see {channel.mention}."
 
 
 async def release_member(guild: discord.Guild, user_id: int):
@@ -210,22 +210,22 @@ async def release_member(guild: discord.Guild, user_id: int):
         restored = [guild.get_role(r) for r in rec["role_ids"]]
         restored = [r for r in restored if r]
         roles = [r for r in member.roles if r != qrole and not r.is_default()] + restored
-        await member.edit(roles=list(dict.fromkeys(roles)), reason="DM påslagna – återställer roller")
+        await member.edit(roles=list(dict.fromkeys(roles)), reason="DMs enabled - restoring roles")
     except discord.HTTPException as e:
-        log.warning("Kunde inte återställa roller för %s: %s", user_id, e)
+        log.warning("Could not restore roles for %s: %s", user_id, e)
     ch = guild.get_channel(rec["channel_id"])
     if ch:
         try:
-            await ch.delete(reason="DM påslagna")
+            await ch.delete(reason="DMs enabled")
         except discord.HTTPException:
             pass
 
 
 # --------------------------------------------------------------------------- #
-# Knappar (dynamiska = överlever omstart)
+# Buttons (dynamic = survive restarts)
 # --------------------------------------------------------------------------- #
 class AnswerButton(discord.ui.DynamicItem[discord.ui.Button], template=r"form:answer:(?P<fid>[a-f0-9]+)"):
-    def __init__(self, fid: str, label: str = "Svara på frågorna"):
+    def __init__(self, fid: str, label: str = "Answer the questions"):
         super().__init__(
             discord.ui.Button(label=label, style=discord.ButtonStyle.primary, custom_id=f"form:answer:{fid}")
         )
@@ -238,11 +238,11 @@ class AnswerButton(discord.ui.DynamicItem[discord.ui.Button], template=r"form:an
     async def callback(self, interaction: discord.Interaction):
         form = store.forms.get(self.fid)
         if not form:
-            return await interaction.response.send_message("Formuläret finns inte längre.", ephemeral=True)
+            return await interaction.response.send_message("This form no longer exists.", ephemeral=True)
         if interaction.user.id != form["user_id"]:
-            return await interaction.response.send_message("Det här formuläret är inte till dig.", ephemeral=True)
+            return await interaction.response.send_message("This form is not for you.", ephemeral=True)
         if form.get("done"):
-            return await interaction.response.send_message("Du har redan svarat. Tack!", ephemeral=True)
+            return await interaction.response.send_message("You have already answered. Thanks!", ephemeral=True)
         start = len(form["answers"])
         await interaction.response.send_modal(AnswerModal(form, start))
 
@@ -270,7 +270,7 @@ class RetryButton(discord.ui.DynamicItem[discord.ui.Button], template=r"form:ret
                 "I still can't DM you. Please enable Direct Messages and try again.", ephemeral=True
             )
         await release_member(interaction.guild, interaction.user.id)
-        # Kanalen raderas, så vi kan inte svara där – DM:et är bekräftelsen.
+        # The channel is deleted, so we cannot reply there - the DM is the confirmation.
 
 
 # --------------------------------------------------------------------------- #
@@ -278,16 +278,16 @@ class RetryButton(discord.ui.DynamicItem[discord.ui.Button], template=r"form:ret
 # --------------------------------------------------------------------------- #
 class QuestionsModal(discord.ui.Modal):
     def __init__(self, target: discord.Member):
-        super().__init__(title=trunc(f"Formulär till {target.display_name}", 45))
+        super().__init__(title=trunc(f"Form for {target.display_name}", 45))
         self.target = target
         self.title_in = discord.ui.TextInput(
-            label="Rubrik (valfri)", required=False, max_length=100, placeholder="T.ex. Ansökan"
+            label="Title (optional)", required=False, max_length=100, placeholder="e.g. Application"
         )
         self.questions_in = discord.ui.TextInput(
-            label="Frågor (en per rad)",
+            label="Questions (one per line)",
             style=discord.TextStyle.paragraph,
             max_length=4000,
-            placeholder="Vad heter du?\nVarför vill du gå med?\n...",
+            placeholder="What is your name?\nWhy do you want to join?\n...",
         )
         self.add_item(self.title_in)
         self.add_item(self.questions_in)
@@ -297,14 +297,14 @@ class QuestionsModal(discord.ui.Modal):
         cfg = store.guild_cfg(guild.id)
         if not cfg.get("channel_id"):
             return await interaction.response.send_message(
-                "Ingen svarskanal vald. Kör `!setup` först.", ephemeral=True
+                "No results channel set. Run `!setup` first.", ephemeral=True
             )
         questions = [trunc(q.strip(), 300) for q in self.questions_in.value.splitlines() if q.strip()]
         if not questions:
-            return await interaction.response.send_message("Du skrev inga frågor.", ephemeral=True)
+            return await interaction.response.send_message("You didn't write any questions.", ephemeral=True)
         if len(questions) > MAX_QUESTIONS:
             return await interaction.response.send_message(
-                f"Max {MAX_QUESTIONS} frågor (du skrev {len(questions)}).", ephemeral=True
+                f"Max {MAX_QUESTIONS} questions (you wrote {len(questions)}).", ephemeral=True
             )
 
         await interaction.response.defer(ephemeral=True)
@@ -327,23 +327,23 @@ class QuestionsModal(discord.ui.Modal):
             try:
                 msg = await quarantine_member(guild, self.target, form)
             except discord.HTTPException as e:
-                msg = f"DM stängda och karantänen misslyckades ({e}). Kontrollera botens rättigheter."
+                msg = f"DMs are closed and the quarantine failed ({e}). Check the bot's permissions."
             return await interaction.followup.send(msg, ephemeral=True)
         await interaction.followup.send(
-            f"Formulär med {len(questions)} frågor skickat till {self.target.mention}.", ephemeral=True
+            f"Form with {len(questions)} questions sent to {self.target.mention}.", ephemeral=True
         )
 
     async def on_error(self, interaction: discord.Interaction, error: Exception):
-        log.exception("QuestionsModal-fel", exc_info=error)
+        log.exception("QuestionsModal error", exc_info=error)
         if not interaction.response.is_done():
-            await interaction.response.send_message("Något gick fel.", ephemeral=True)
+            await interaction.response.send_message("Something went wrong.", ephemeral=True)
 
 
 class AnswerModal(discord.ui.Modal):
     def __init__(self, form: dict, start: int):
         total_pages = (len(form["questions"]) + PAGE_SIZE - 1) // PAGE_SIZE
         page = start // PAGE_SIZE + 1
-        super().__init__(title=trunc(f"{form.get('title') or 'Svara'} ({page}/{total_pages})", 45))
+        super().__init__(title=trunc(f"{form.get('title') or 'Answer'} ({page}/{total_pages})", 45))
         self.form = form
         self.start = start
         self.inputs: list[discord.ui.TextInput] = []
@@ -362,22 +362,22 @@ class AnswerModal(discord.ui.Modal):
     async def on_submit(self, interaction: discord.Interaction):
         form = self.form
         if len(form["answers"]) != self.start or form.get("done"):
-            return await interaction.response.send_message("Den här sidan är redan besvarad.", ephemeral=True)
+            return await interaction.response.send_message("This page has already been answered.", ephemeral=True)
         form["answers"].extend(i.value.strip() for i in self.inputs)
         store.save()
 
         remaining = len(form["questions"]) - len(form["answers"])
         if remaining > 0:
             view = discord.ui.View(timeout=None)
-            view.add_item(AnswerButton(form["id"], "Nästa sida"))
+            view.add_item(AnswerButton(form["id"], "Next page"))
             return await interaction.response.send_message(
-                f"Sparat! {remaining} fråga/frågor kvar.", view=view
+                f"Saved! {remaining} question(s) left.", view=view
             )
 
         form["done"] = True
         store.save()
-        await interaction.response.send_message("Tack! Dina svar är skickade. ✅")
-        try:  # ta bort knappen på originalmeddelandet
+        await interaction.response.send_message("Thanks! Your answers have been sent. ✅")
+        try:  # remove the button from the original message
             if interaction.message:
                 await interaction.message.edit(view=None)
         except discord.HTTPException:
@@ -385,16 +385,16 @@ class AnswerModal(discord.ui.Modal):
         await deliver_results(interaction.client, form, interaction.user)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception):
-        log.exception("AnswerModal-fel", exc_info=error)
+        log.exception("AnswerModal error", exc_info=error)
         if not interaction.response.is_done():
-            await interaction.response.send_message("Något gick fel.", ephemeral=True)
+            await interaction.response.send_message("Something went wrong.", ephemeral=True)
 
 
 async def deliver_results(bot: commands.Bot, form: dict, user: discord.abc.User):
     cfg = store.guild_cfg(form["guild_id"])
     channel = bot.get_channel(cfg.get("channel_id", 0))
     embeds = result_embeds(form, user)
-    ping = f"<@{form['sender_id']}> {user.mention} har svarat på formuläret."
+    ping = f"<@{form['sender_id']}> {user.mention} has answered the form."
     try:
         if channel is None:
             raise discord.NotFound  # type: ignore[call-arg]
@@ -402,11 +402,11 @@ async def deliver_results(bot: commands.Bot, form: dict, user: discord.abc.User)
         for e in embeds[1:]:
             await channel.send(embed=e)
     except Exception:
-        log.exception("Kunde inte posta svar i kanalen")
+        log.exception("Could not post answers in the channel")
         sender = bot.get_user(form["sender_id"])
         if sender:
             try:
-                await sender.send("Kunde inte posta i svarskanalen, här är svaren:")
+                await sender.send("Could not post in the results channel, here are the answers:")
                 for e in embeds:
                     await sender.send(embed=e)
             except discord.HTTPException:
@@ -414,13 +414,13 @@ async def deliver_results(bot: commands.Bot, form: dict, user: discord.abc.User)
 
 
 # --------------------------------------------------------------------------- #
-# Bot + kommandon
+# Bot + commands
 # --------------------------------------------------------------------------- #
 PREFIX = "!"
 
 
 class OpenModalView(discord.ui.View):
-    """Knapp som öppnar frågepopupen (popups kan bara öppnas från en knapp/interaktion)."""
+    """Button that opens the questions popup (popups can only be opened from an interaction)."""
 
     def __init__(self, author_id: int, target: discord.Member):
         super().__init__(timeout=300)
@@ -440,20 +440,20 @@ class OpenModalView(discord.ui.View):
 class FormBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
-        intents.message_content = True  # privilegierad: slå på i Developer Portal
+        intents.message_content = True  # privileged: enable in the Developer Portal
         super().__init__(command_prefix=PREFIX, intents=intents, help_command=None)
 
     async def setup_hook(self):
         self.add_dynamic_items(AnswerButton, RetryButton)
 
     async def on_ready(self):
-        log.info("Inloggad som %s", self.user)
+        log.info("Logged in as %s", self.user)
 
     async def on_guild_channel_create(self, channel: discord.abc.GuildChannel):
         role = discord.utils.get(channel.guild.roles, name=QUARANTINE_ROLE_NAME)
         if role:
             try:
-                await channel.set_permissions(role, view_channel=False, reason="Karantänroll")
+                await channel.set_permissions(role, view_channel=False, reason="Quarantine role")
             except discord.HTTPException:
                 pass
 
@@ -465,7 +465,7 @@ bot = FormBot()
 @commands.guild_only()
 @commands.has_permissions(manage_guild=True)
 async def form_cmd(ctx: commands.Context, user: discord.Member):
-    """!form @user – skicka ett formulär i DM"""
+    """!form @user - send a form by DM"""
     if user.bot:
         return await ctx.reply("You can't send a form to a bot.")
     await ctx.reply(
@@ -516,12 +516,12 @@ async def on_command_error(ctx: commands.Context, error: commands.CommandError):
     elif isinstance(error, commands.NoPrivateMessage):
         msg = "This only works in a server."
     else:
-        log.exception("Kommandofel", exc_info=error)
+        log.exception("Command error", exc_info=error)
         msg = "Something went wrong."
     await ctx.reply(msg)
 
 
 if __name__ == "__main__":
     if not TOKEN:
-        raise SystemExit("Sätt DISCORD_TOKEN i .env")
+        raise SystemExit("Set DISCORD_TOKEN in .env")
     bot.run(TOKEN)
