@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form Bot – DM questionnaires for Discord</title>
+<meta name="description" content="A Discord utility bot that sends custom questionnaires to members via DM and collects the answers in a channel of your choice.">
+<style>
+  :root {
+    --bg: #0f1020;
+    --panel: #181a30;
+    --panel-2: #20233f;
+    --line: #2d3156;
+    --text: #e8e9f5;
+    --muted: #9a9dc0;
+    --accent: #5865f2;
+    --accent-2: #8b95ff;
+    --green: #3ba55d;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 70% -10%, #2a2f7a55, transparent 60%), var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  a { color: var(--accent-2); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  nav { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+  .logo { font-weight: 800; letter-spacing: -.02em; font-size: 1.15rem; }
+  .logo span { color: var(--accent-2); }
+  nav a.link { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: .95rem; }
+  nav a.link:hover { color: var(--text); }
+
+  .hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; padding: 56px 0 80px; }
+  h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 18px; }
+  h1 em { font-style: normal; color: var(--accent-2); }
+  .lead { color: var(--muted); font-size: 1.12rem; max-width: 34em; margin: 0 0 30px; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; margin-right: 10px; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #4752c4; }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  .btn.ghost:hover { background: var(--panel); }
+
+  /* Mock Discord embed */
+  .mock { background: #313338; border-radius: 12px; padding: 18px; box-shadow: 0 20px 60px #0008; font-size: .92rem; }
+  .mock .who { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: #f2f3f5; font-weight: 600; }
+  .mock .av { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #b06bff); }
+  .mock .tag { background: var(--accent); color: #fff; font-size: .65rem; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
+  .embed { background: #2b2d31; border-left: 4px solid var(--green); border-radius: 6px; padding: 12px 14px; }
+  .embed .t { font-weight: 700; margin-bottom: 8px; color: #fff; }
+  .embed .q { font-weight: 600; color: #fff; font-size: .85rem; margin-top: 8px; }
+  .embed .a { color: #dbdee1; }
+
+  section { padding: 56px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 1.9rem; letter-spacing: -.02em; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 32px; max-width: 38em; }
+
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; counter-reset: s; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; counter-increment: s; }
+  .step::before {
+    content: counter(s); display: inline-grid; place-items: center; width: 30px; height: 30px;
+    border-radius: 50%; background: var(--accent); font-weight: 700; margin-bottom: 12px;
+  }
+  .step h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .step p { margin: 0; color: var(--muted); font-size: .92rem; }
+  code { background: var(--panel-2); padding: 2px 7px; border-radius: 6px; font-size: .9em; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .93rem; }
+
+  .flow { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  .flow ol { margin: 0; padding-left: 20px; color: var(--muted); }
+  .flow li { margin-bottom: 10px; }
+  .flow li b { color: var(--text); }
+  .note { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; color: var(--muted); font-size: .93rem; }
+  .note b { color: var(--text); }
+
+  pre { background: #0b0c18; border: 1px solid var(--line); border-radius: 12px; padding: 18px; overflow-x: auto; margin: 0 0 14px; font-size: .92rem; }
+  pre .c { color: #6c7096; }
+  .setup-list { padding-left: 20px; color: var(--muted); }
+  .setup-list li { margin-bottom: 10px; }
+  .setup-list b { color: var(--text); }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: .9rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+
+  @media (max-width: 860px) {
+    .hero, .flow { grid-template-columns: 1fr; }
+    .steps { grid-template-columns: 1fr 1fr; }
+    .grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } nav a.link { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="logo">Form<span>Bot</span></div>
+    <div>
+      <a class="link" href="#how">How it works</a>
+      <a class="link" href="#dms">Closed DMs</a>
+      <a class="link" href="#setup">Setup</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div>
+      <h1>Questionnaires in DMs, <em>answers in your channel.</em></h1>
+      <p class="lead">Form Bot lets moderators send a custom set of questions to any member with a single command, and collects the answers in a channel of your choice. Great for applications, onboarding and check-ins.</p>
+      <a class="btn primary" href="#" id="invite">Add to Discord</a>
+      <a class="btn ghost" href="#setup">Get started</a>
+    </div>
+    <div class="mock" aria-label="Example of a posted answer">
+      <div class="who"><div class="av"></div> Form Bot <span class="tag">APP</span></div>
+      <div class="embed">
+        <div class="t">Answers: Staff application</div>
+        <div class="q">1. What's your name?</div>
+        <div class="a">Alex</div>
+        <div class="q">2. Why do you want to join?</div>
+        <div class="a">I love helping out in communities and have moderated before.</div>
+        <div class="q">3. How many hours a week can you help?</div>
+        <div class="a">About 10.</div>
+      </div>
+    </div>
+  </header>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p class="sub">Four steps, no setup per form.</p>
+    <div class="steps">
+      <div class="step"><h3>Run /form</h3><p>Use <code>/form @user</code>. A popup opens where you type one question per line (up to 25).</p></div>
+      <div class="step"><h3>User gets a DM</h3><p>They receive the questions with an "Answer the questions" button.</p></div>
+      <div class="step"><h3>They answer</h3><p>Answers are entered in popups, 5 questions per page.</p></div>
+      <div class="step"><h3>You get the results</h3><p>Clean embeds are posted in your results channel and you're pinged.</p></div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Features</h2>
+    <p class="sub">Small, focused and reliable.</p>
+    <div class="grid">
+      <div class="card"><h3>Up to 25 questions</h3><p>Long forms are split into pages automatically, to fit Discord's popup limits.</p></div>
+      <div class="card"><h3>Survives restarts</h3><p>Buttons keep working and partial answers are saved, so nothing is lost if the bot restarts.</p></div>
+      <div class="card"><h3>One command to configure</h3><p><code>/setup</code> sets the results channel, block category and block message.</p></div>
+      <div class="card"><h3>Private by design</h3><p>Only the targeted user can answer, and only once.</p></div>
+      <div class="card"><h3>Safe fallback</h3><p>If the results channel is unavailable, answers are DMed to the moderator who sent the form.</p></div>
+      <div class="card"><h3>No privileged intents</h3><p>Works without Message Content or Members intents.</p></div>
+    </div>
+  </section>
+
+  <section id="dms">
+    <h2>Closed DMs? Handled.</h2>
+    <p class="sub">If a member has DMs turned off, the bot can't deliver the form, so it blocks access until they fix it.</p>
+    <div class="flow">
+      <ol>
+        <li><b>Roles are saved and removed.</b> The member gets the <code>DM-Quarantine</code> role, which hides every channel.</li>
+        <li><b>A private channel is created.</b> Only that member can see it. It says "Please, turn on DMs to be in this server."</li>
+        <li><b>They enable DMs and press the button.</b> The form is sent, their roles come back and the channel is deleted.</li>
+      </ol>
+      <div class="note"><b>Safe by default.</b> Admins, the server owner and users with a role above the bot's are never quarantined. You get a notice instead.</div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <h2>Setup</h2>
+    <p class="sub">Up and running in a couple of minutes.</p>
+    <ol class="setup-list">
+      <li><b>Create the bot</b> in the Discord Developer Portal and invite it with the <code>bot</code> and <code>applications.commands</code> scopes.</li>
+      <li><b>Permissions:</b> Manage Roles, Manage Channels, Send Messages, Embed Links. Put the bot's role high in the role list.</li>
+      <li><b>Add the token</b> to <code>.env</code> and run the bot:</li>
+    </ol>
+<pre><span class="c"># .env</span>
+DISCORD_TOKEN=your_token
+
+<span class="c"># install and run</span>
+pip install -r requirements.txt
+python bot.py</pre>
+    <ol class="setup-list" start="4">
+      <li><b>Run <code>/setup</code></b> in your server and pick the results channel. Then try <code>/form</code>.</li>
+    </ol>
+  </section>
+
+  <footer>
+    <div>Form Bot · Built with Python and discord.py</div>
+    <div><a href="https://github.com/vattenfisk3n/form-bot" id="repo">Source on GitHub</a></div>
+  </footer>
+</div>
+</body>
+</html>
