@@ -1,5 +1,5 @@
 """
-Form-bot: /form <user> -> popup med frågor -> DM med knapp -> svar i vald kanal.
+Form-bot: !form <user> -> popup med frågor -> DM med knapp -> svar i vald kanal.
 
 Kör:  python bot.py
 """
@@ -9,7 +9,6 @@ import os
 import secrets
 
 import discord
-from discord import app_commands
 from discord.ext import commands
 from dotenv import load_dotenv
 
@@ -298,7 +297,7 @@ class QuestionsModal(discord.ui.Modal):
         cfg = store.guild_cfg(guild.id)
         if not cfg.get("channel_id"):
             return await interaction.response.send_message(
-                "Ingen svarskanal vald. Kör `/setup` först.", ephemeral=True
+                "Ingen svarskanal vald. Kör `!setup` först.", ephemeral=True
             )
         questions = [trunc(q.strip(), 300) for q in self.questions_in.value.splitlines() if q.strip()]
         if not questions:
@@ -417,18 +416,35 @@ async def deliver_results(bot: commands.Bot, form: dict, user: discord.abc.User)
 # --------------------------------------------------------------------------- #
 # Bot + kommandon
 # --------------------------------------------------------------------------- #
+PREFIX = "!"
+
+
+class OpenModalView(discord.ui.View):
+    """Knapp som öppnar frågepopupen (popups kan bara öppnas från en knapp/interaktion)."""
+
+    def __init__(self, author_id: int, target: discord.Member):
+        super().__init__(timeout=300)
+        self.author_id = author_id
+        self.target = target
+
+    @discord.ui.button(label="Write questions", style=discord.ButtonStyle.primary)
+    async def open(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.author_id:
+            return await interaction.response.send_message("Only the sender can use this.", ephemeral=True)
+        await interaction.response.send_modal(QuestionsModal(self.target))
+
+    async def on_timeout(self):
+        self.clear_items()
+
+
 class FormBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix="!", intents=discord.Intents.default())
+        intents = discord.Intents.default()
+        intents.message_content = True  # privilegierad: slå på i Developer Portal
+        super().__init__(command_prefix=PREFIX, intents=intents, help_command=None)
 
     async def setup_hook(self):
         self.add_dynamic_items(AnswerButton, RetryButton)
-        if GUILD_ID:
-            guild = discord.Object(id=int(GUILD_ID))
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
-        else:
-            await self.tree.sync()
 
     async def on_ready(self):
         log.info("Inloggad som %s", self.user)
@@ -445,34 +461,32 @@ class FormBot(commands.Bot):
 bot = FormBot()
 
 
-@bot.tree.command(name="form", description="Skicka ett formulär i DM till en användare")
-@app_commands.describe(user="Vem ska få formuläret?")
-@app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
-@app_commands.checks.has_permissions(manage_guild=True)
-async def form_cmd(interaction: discord.Interaction, user: discord.Member):
+@bot.command(name="form")
+@commands.guild_only()
+@commands.has_permissions(manage_guild=True)
+async def form_cmd(ctx: commands.Context, user: discord.Member):
+    """!form @user – skicka ett formulär i DM"""
     if user.bot:
-        return await interaction.response.send_message("Du kan inte skicka formulär till en bot.", ephemeral=True)
-    await interaction.response.send_modal(QuestionsModal(user))
+        return await ctx.reply("You can't send a form to a bot.")
+    await ctx.reply(
+        f"Click the button to write the questions for {user.mention}.",
+        view=OpenModalView(ctx.author.id, user),
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
 
 
-@bot.tree.command(name="setup", description="Konfigurera boten för den här servern")
-@app_commands.describe(
-    results_channel="Kanal där svaren postas",
-    block_category="Kategori där DM-spärrkanaler skapas (valfritt)",
-    block_message="Meddelande i spärrkanalen när DM är stängda (valfritt)",
-)
-@app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
-@app_commands.checks.has_permissions(manage_guild=True)
+@bot.command(name="setup")
+@commands.guild_only()
+@commands.has_permissions(manage_guild=True)
 async def setup_cmd(
-    interaction: discord.Interaction,
+    ctx: commands.Context,
     results_channel: discord.TextChannel,
     block_category: discord.CategoryChannel | None = None,
+    *,
     block_message: str | None = None,
 ):
-    await interaction.response.defer(ephemeral=True)
-    cfg = store.guild_cfg(interaction.guild.id)
+    """!setup #results-channel [category name/ID] [block message]"""
+    cfg = store.guild_cfg(ctx.guild.id)
     cfg["channel_id"] = results_channel.id
     cfg["block_category_id"] = block_category.id if block_category else None
     if block_message:
@@ -481,28 +495,30 @@ async def setup_cmd(
     store.save()
     notes = []
     try:
-        await get_quarantine_role(interaction.guild)
+        await get_quarantine_role(ctx.guild)
     except discord.HTTPException as e:
-        notes.append(f"⚠️ Kunde inte skapa rollen {QUARANTINE_ROLE_NAME} ({e}). Ge boten Manage Roles/Channels.")
-    await interaction.followup.send(
-        f"✅ Klart!\n• Svar: {results_channel.mention}\n"
-        f"• Spärrkategori: {block_category.mention if block_category else 'ingen'}\n"
-        f"• Spärrmeddelande: {cfg['block_message']}\n" + "\n".join(notes),
-        ephemeral=True,
+        notes.append(f"⚠️ Could not create the {QUARANTINE_ROLE_NAME} role ({e}). Give the bot Manage Roles/Channels.")
+    await ctx.reply(
+        f"✅ Done!\n• Results: {results_channel.mention}\n"
+        f"• Block category: {block_category.mention if block_category else 'none'}\n"
+        f"• Block message: {cfg['block_message']}\n" + "\n".join(notes)
     )
 
 
-@bot.tree.error
-async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
-    if isinstance(error, app_commands.MissingPermissions):
-        msg = "Du behöver rättigheten **Hantera server** för det här."
+@bot.event
+async def on_command_error(ctx: commands.Context, error: commands.CommandError):
+    if isinstance(error, commands.CommandNotFound):
+        return
+    if isinstance(error, commands.MissingPermissions):
+        msg = "You need the **Manage Server** permission to use this."
+    elif isinstance(error, (commands.MissingRequiredArgument, commands.BadArgument)):
+        msg = f"Usage: `!form @user` or `!setup #results-channel [category] [block message]`\n({error})"
+    elif isinstance(error, commands.NoPrivateMessage):
+        msg = "This only works in a server."
     else:
         log.exception("Kommandofel", exc_info=error)
-        msg = "Något gick fel."
-    if interaction.response.is_done():
-        await interaction.followup.send(msg, ephemeral=True)
-    else:
-        await interaction.response.send_message(msg, ephemeral=True)
+        msg = "Something went wrong."
+    await ctx.reply(msg)
 
 
 if __name__ == "__main__":

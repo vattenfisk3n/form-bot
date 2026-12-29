@@ -111,7 +111,7 @@
     <div>
       <h1>Questionnaires in DMs, <em>answers in your channel.</em></h1>
       <p class="lead">Form Bot lets moderators send a custom set of questions to any member with a single command, and collects the answers in a channel of your choice. Great for applications, onboarding and check-ins.</p>
-      <a class="btn primary" href="#" id="invite">Add to Discord</a>
+      <a class="btn primary" href="https://discord.com/oauth2/authorize?client_id=1587440081424224299&permissions=268520464&scope=bot" id="invite">Add to Discord</a>
       <a class="btn ghost" href="#setup">Get started</a>
     </div>
     <div class="mock" aria-label="Example of a posted answer">
@@ -132,7 +132,7 @@
     <h2>How it works</h2>
     <p class="sub">Four steps, no setup per form.</p>
     <div class="steps">
-      <div class="step"><h3>Run /form</h3><p>Use <code>/form @user</code>. A popup opens where you type one question per line (up to 25).</p></div>
+      <div class="step"><h3>Run !form</h3><p>Use <code>!form @user</code>. A popup opens where you type one question per line (up to 25).</p></div>
       <div class="step"><h3>User gets a DM</h3><p>They receive the questions with an "Answer the questions" button.</p></div>
       <div class="step"><h3>They answer</h3><p>Answers are entered in popups, 5 questions per page.</p></div>
       <div class="step"><h3>You get the results</h3><p>Clean embeds are posted in your results channel and you're pinged.</p></div>
@@ -145,10 +145,10 @@
     <div class="grid">
       <div class="card"><h3>Up to 25 questions</h3><p>Long forms are split into pages automatically, to fit Discord's popup limits.</p></div>
       <div class="card"><h3>Survives restarts</h3><p>Buttons keep working and partial answers are saved, so nothing is lost if the bot restarts.</p></div>
-      <div class="card"><h3>One command to configure</h3><p><code>/setup</code> sets the results channel, block category and block message.</p></div>
+      <div class="card"><h3>One command to configure</h3><p><code>!setup</code> sets the results channel, block category and block message.</p></div>
       <div class="card"><h3>Private by design</h3><p>Only the targeted user can answer, and only once.</p></div>
       <div class="card"><h3>Safe fallback</h3><p>If the results channel is unavailable, answers are DMed to the moderator who sent the form.</p></div>
-      <div class="card"><h3>No privileged intents</h3><p>Works without Message Content or Members intents.</p></div>
+      <div class="card"><h3>Simple prefix commands</h3><p>Everything runs with <code>!</code> commands. Only the Message Content intent is needed.</p></div>
     </div>
   </section>
 
@@ -169,7 +169,7 @@
     <h2>Setup</h2>
     <p class="sub">Up and running in a couple of minutes.</p>
     <ol class="setup-list">
-      <li><b>Create the bot</b> in the Discord Developer Portal and invite it with the <code>bot</code> and <code>applications.commands</code> scopes.</li>
+      <li><b>Create the bot</b> in the Discord Developer Portal and invite it with the <code>bot</code> scope.</li>
       <li><b>Permissions:</b> Manage Roles, Manage Channels, Send Messages, Embed Links. Put the bot's role high in the role list.</li>
       <li><b>Add the token</b> to <code>.env</code> and run the bot:</li>
     </ol>
@@ -180,7 +180,7 @@ DISCORD_TOKEN=your_token
 pip install -r requirements.txt
 python bot.py</pre>
     <ol class="setup-list" start="4">
-      <li><b>Run <code>/setup</code></b> in your server and pick the results channel. Then try <code>/form</code>.</li>
+      <li><b>Run <code>!setup</code></b> in your server and pick the results channel. Then try <code>!form</code>.</li>
     </ol>
   </section>
 
